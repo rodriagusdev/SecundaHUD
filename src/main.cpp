@@ -2,20 +2,17 @@
 #include <RE/Skyrim.h>
 #include "MagelightUI_Mod.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
 #include <string>
 #include <thread>
 
 namespace {
     constexpr const char* kModId = "GoW2018HUD";
     constexpr const char* kModName = "Modern Skyrim - Secunda HUD";
-    constexpr int kTargetW = 560;
-    constexpr int kTargetH = 84;
-    constexpr int kTargetY = 36;
 
     MAGELIGHT_API::MagelightMod g_mod;
     MAGELIGHT_API::ViewId g_hudView = 0;
@@ -56,46 +53,22 @@ namespace {
         if (!owner) return 100.0f;
         float base = owner->GetPermanentActorValue(av);
         float mod = a->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, av);
-        return std::max(1.0f, base + mod);
+        return (std::max)(1.0f, base + mod);
     }
 
     float GetCurAV(RE::Actor* a, RE::ActorValue av) {
         if (!a) return 0.0f;
         auto* owner = a->AsActorValueOwner();
-        return owner ? std::max(0.0f, owner->GetActorValue(av)) : 0.0f;
-    }
-
-    std::string TargetPagePath() {
-        auto p = std::filesystem::path(SKSE::GetPluginPath()) / ".." / ".." / "Data" / "Magelight" / kModId / "views" / "target" / "index.html";
-        auto u = p.u8string();
-        return std::string(reinterpret_cast<const char*>(u.data()), u.size());
+        return owner ? (std::max)(0.0f, owner->GetActorValue(av)) : 0.0f;
     }
 
     void EnsureViews() {
         if (!g_mod.v4()) return;
         if (!g_hudView) {
-            g_mod.v4()->FindView(kModId, "hud", &g_hudView);
+            g_mod.v4()->FindView(g_mod.id(), "hud", &g_hudView);
         }
         if (!g_targetView) {
-            if (!g_mod.v4()->FindView(kModId, "target", &g_targetView)) {
-                int x = 680;
-                if (auto* renderer = RE::BSGraphics::Renderer::GetSingleton()) {
-                    auto size = renderer->GetScreenSize();
-                    if (size.width > static_cast<std::uint32_t>(kTargetW)) {
-                        x = static_cast<int>((size.width - kTargetW) / 2);
-                    }
-                }
-                MAGELIGHT_API::ViewOptions opts{};
-                opts.x = x;
-                opts.y = kTargetY;
-                opts.w = kTargetW;
-                opts.h = kTargetH;
-                opts.anchor = MAGELIGHT_API::Anchor::TopLeft;
-                opts.clickThrough = true;
-                opts.startVisible = true;
-                const auto page = TargetPagePath();
-                g_targetView = g_mod.createView("target", page.c_str(), MAGELIGHT_API::Layer::HUD, opts);
-            }
+            g_mod.v4()->FindView(g_mod.id(), "target", &g_targetView);
         }
     }
 
