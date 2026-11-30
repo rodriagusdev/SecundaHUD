@@ -4,12 +4,10 @@
 #include "MagelightUI_Mod.h"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
-#include <thread>
 
 namespace {
     constexpr const char* kModId = "GoW2018HUD";
@@ -18,9 +16,7 @@ namespace {
     MAGELIGHT_API::MagelightMod g_mod;
     MAGELIGHT_API::ViewId g_hudView = 0;
     MAGELIGHT_API::ViewId g_targetView = 0;
-
-    std::atomic<bool> g_running{ false };
-    std::jthread g_ticker;
+    bool g_magelightReady = false;
 
     struct PlayerCache {
         int hp = -1, hpMax = -1;
@@ -37,6 +33,14 @@ namespace {
 
     RE::ActorHandle g_lastTarget;
     std::chrono::steady_clock::time_point g_lastTargetSeen{};
+    std::chrono::steady_clock::time_point g_lastTick{};
+
+    void ResetState() {
+        g_playerCache = {};
+        g_targetCache = {};
+        g_lastTarget.reset();
+        g_lastTargetSeen = {};
+    }
 
     std::string EscapeJson(const char* s) {
         if (!s) return "";
@@ -64,7 +68,7 @@ namespace {
     }
 
     void EnsureViews() {
-        if (!g_mod.v4()) return;
+        if (!g_magelightReady || !g_mod.v4()) return;
         if (!g_hudView) {
             g_mod.v4()->FindView(g_mod.id(), "hud", &g_hudView);
             if (g_hudView) {
@@ -81,7 +85,15 @@ namespace {
         }
     }
 
-    void UpdateOnGameThread() {
+    void UpdateHUD() {
+        if (!g_magelightReady || !g_mod.v4()) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (now - g_lastTick < std::chrono::milliseconds(50)) {
+            return;
+        }
+        g_lastTick = now;
+
         auto* ui = RE::UI::GetSingleton();
         if (!ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME)) {
             return;
@@ -89,7 +101,7 @@ namespace {
 
         EnsureViews();
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || !g_mod.v4()) return;
+        if (!player) return;
 
         // 1. Player Vitals
         if (g_hudView) {
@@ -139,7 +151,6 @@ namespace {
                 }
             }
 
-            const auto now = std::chrono::steady_clock::now();
             if (target) {
                 g_lastTarget = target->CreateRefHandle();
                 g_lastTargetSeen = now;
@@ -177,6 +188,20 @@ namespace {
         }
     }
 
+    struct HUDMenuHook {
+        static void Thunk(RE::HUDMenu* a_this, float a_interval, std::uint32_t a_currentTime) {
+            func(a_this, a_interval, a_currentTime);
+            UpdateHUD();
+        }
+        static inline REL::Relocation<decltype(Thunk)> func;
+
+        static void Install() {
+            REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
+            func = vtbl.write_vfunc(0x5, Thunk);
+            SKSE::log::info("SecundaHUD: Installed HUDMenu::AdvanceMovie hook.");
+        }
+    };
+
     void SetupLogging() {
         auto path = SKSE::log::log_directory();
         if (!path) return;
@@ -189,31 +214,24 @@ namespace {
     }
 
     void OnMessage(SKSE::MessagingInterface::Message* msg) {
-        if (msg->type == SKSE::MessagingInterface::kPostLoadGame || msg->type == SKSE::MessagingInterface::kNewGame) {
-            g_playerCache = {};
-            g_targetCache = {};
+        if (msg->type == SKSE::MessagingInterface::kPreLoadGame ||
+            msg->type == SKSE::MessagingInterface::kPostLoadGame ||
+            msg->type == SKSE::MessagingInterface::kNewGame) {
+            ResetState();
             return;
         }
         if (msg->type != SKSE::MessagingInterface::kDataLoaded) return;
+
+        HUDMenuHook::Install();
 
         if (!g_mod.acquire(kModId, kModName, 0, 16, 0)) {
             SKSE::log::warn("SecundaHUD: Magelight UI not found.");
             return;
         }
 
+        g_magelightReady = true;
         SKSE::log::info("SecundaHUD: Acquired Magelight UI (modId={})", kModId);
         EnsureViews();
-
-        if (!g_running.exchange(true)) {
-            g_ticker = std::jthread([](std::stop_token st) {
-                while (!st.stop_requested() && g_running.load()) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(33));
-                    if (auto* tasks = SKSE::GetTaskInterface()) {
-                        tasks->AddTask([]() { UpdateOnGameThread(); });
-                    }
-                }
-            });
-        }
     }
 }
 
