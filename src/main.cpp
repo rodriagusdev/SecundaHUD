@@ -1,5 +1,6 @@
 #include <SKSE/SKSE.h>
 #include <RE/Skyrim.h>
+#include <spdlog/sinks/basic_file_sink.h>
 #include "MagelightUI_Mod.h"
 
 #include <algorithm>
@@ -66,9 +67,17 @@ namespace {
         if (!g_mod.v4()) return;
         if (!g_hudView) {
             g_mod.v4()->FindView(g_mod.id(), "hud", &g_hudView);
+            if (g_hudView) {
+                SKSE::log::info("SecundaHUD: Found 'hud' view ({})", g_hudView);
+                g_playerCache = {};
+            }
         }
         if (!g_targetView) {
             g_mod.v4()->FindView(g_mod.id(), "target", &g_targetView);
+            if (g_targetView) {
+                SKSE::log::info("SecundaHUD: Found 'target' view ({})", g_targetView);
+                g_targetCache = {};
+            }
         }
     }
 
@@ -168,7 +177,23 @@ namespace {
         }
     }
 
+    void SetupLogging() {
+        auto path = SKSE::log::log_directory();
+        if (!path) return;
+        *path /= "SecundaHUD.log";
+        auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path->string(), true);
+        auto log = std::make_shared<spdlog::logger>("global log", std::move(sink));
+        log->set_level(spdlog::level::info);
+        log->flush_on(spdlog::level::info);
+        spdlog::set_default_logger(std::move(log));
+    }
+
     void OnMessage(SKSE::MessagingInterface::Message* msg) {
+        if (msg->type == SKSE::MessagingInterface::kPostLoadGame || msg->type == SKSE::MessagingInterface::kNewGame) {
+            g_playerCache = {};
+            g_targetCache = {};
+            return;
+        }
         if (msg->type != SKSE::MessagingInterface::kDataLoaded) return;
 
         if (!g_mod.acquire(kModId, kModName, 0, 16, 0)) {
@@ -176,6 +201,7 @@ namespace {
             return;
         }
 
+        SKSE::log::info("SecundaHUD: Acquired Magelight UI (modId={})", kModId);
         EnsureViews();
 
         if (!g_running.exchange(true)) {
@@ -191,8 +217,19 @@ namespace {
     }
 }
 
+SKSEPluginInfo(
+    .Version = { 1, 0, 0, 0 },
+    .Name = "SecundaHUD",
+    .Author = "Custom",
+    .SupportEmail = "",
+    .StructCompatibility = SKSE::StructCompatibility::Independent,
+    .RuntimeCompatibility = SKSE::VersionIndependence::AddressLibrary
+)
+
 SKSEPluginLoad(const SKSE::LoadInterface* skse) {
+    SetupLogging();
     SKSE::Init(skse);
+    SKSE::log::info("SecundaHUD loaded.");
     SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
