@@ -18,20 +18,20 @@ jobs:
           git clone --depth 1 https://github.com/CharmedBaryon/CommonLibSSE-NG.git extern/CommonLibSSE-NG
           git clone --depth 1 https://github.com/Severause/MagelightUI.git extern/MagelightUI
 
-      - name: Setup MSVC
-        uses: microsoft/setup-msbuild@v2
+      - name: Setup MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Configure CMake (with vcpkg)
+      - name: Configure CMake (Ninja + vcpkg)
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
 
       - name: Build Release
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --parallel
 
       - name: Upload SecundaHUD.dll
         uses: actions/upload-artifact@v4
         with:
           name: SecundaHUD-DLL
-          path: build/Release/SecundaHUD.dll
+          path: build/SecundaHUD.dll

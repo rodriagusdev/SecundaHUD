@@ -4,6 +4,8 @@
   "version-string": "1.0.0",
   "dependencies": [
     "spdlog",
-    "rsm-binary-io"
+    "rsm-binary-io",
+    "xbyak",
+    "rapidcsv"
   ]
 }
